@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {validateWsl} from './wsl.mjs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -18,7 +19,10 @@ export function loadConfig(env = process.env) {
   const engines = config.engines ?? {chrome: {kind: 'chrome'}, sidescreen: {kind: 'sidescreen'}};
   if (!engines || typeof engines !== 'object' || Array.isArray(engines)) throw Error('engines must be an object');
   for (const [name, spec] of Object.entries(engines)) {
-    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || !spec || !['chrome', 'mcp', 'desktop', 'sidescreen', 'agent', 'assist'].includes(spec.kind)) throw Error(`Invalid engine: ${name}`);
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || !spec || !['chrome', 'mcp', 'desktop', 'sidescreen', 'agent', 'assist', 'wsl'].includes(spec.kind)) throw Error(`Invalid engine: ${name}`);
+    if(spec.kind==='sidescreen' && spec.transport!==undefined && !['oneshot','server'].includes(spec.transport)) throw Error('Invalid SideScreen transport');
+    if(spec.kind==='wsl') validateWsl(spec);
+    if(spec.kind==='agent' && spec.workspace!==undefined && (!Object.hasOwn(engines,spec.workspace)||engines[spec.workspace]?.kind!=='wsl')) throw Error('Configure workspace with a WSL engine name');
     if(spec.kind==='assist')for(const field of ['winappBinary','python','ufoDirectory','omniDirectory','modelFile','ocrDirectory'])if(typeof spec[field]!=='string'||!path.isAbsolute(spec[field]))throw Error(`${name}: ${field} must be absolute`);
     if(spec.kind==='agent'&&spec.assist&&engines[spec.assist]?.kind!=='assist')throw Error(`${name}: invalid assist engine`);
     if (['mcp', 'desktop'].includes(spec.kind) && (typeof spec.command !== 'string' || !spec.command.trim())) throw Error(`${name}: command is required`);

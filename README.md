@@ -25,6 +25,10 @@ flowchart LR
   Broker --> Desktop["Optional installed desktop adapter"]
 ```
 
+## WSL and Muse CLI
+
+[Use a live WSL folder and the Muse command line](docs/wsl-and-muse.md). Version 1.5 adds an opt-in workspace engine that reads files inside Linux on demand, a local Muse CLI passthrough, and a separate stdio server for Muse account tools. Existing configs keep their tools. The broker does not synchronize folders or expose the account CLI through its RPC interface.
+
 ## What is included
 
 For the current tool contract, performance timings and focus limits, read

@@ -50,8 +50,14 @@ function protectState(directory) {
 
 export async function startBroker(config) {
   if (process.platform === 'win32') {
-    const session = execFileSync('powershell.exe', ['-NoProfile', '-Command', `[Diagnostics.Process]::GetProcessById(${process.pid}).SessionId`], {encoding: 'utf8', windowsHide: true}).trim();
-    if (session === '0' && Object.values(config.engines).some(spec => spec.kind !== 'mcp')) throw Error('Desktop engines require a signed-in Windows session; start the broker there, then connect over SSH.');
+    // Avoid starting a shell just to query the broker's Windows session.
+    const system = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+    const row = execFileSync(path.join(system, 'tasklist.exe'),
+      ['/FI', 'PID eq ' + process.pid, '/FO', 'CSV', '/NH'],
+      {encoding: 'utf8', windowsHide: true, timeout: 10000});
+    const match = /^"[^"]+","([0-9]+)","[^"]*","([0-9]+)",/m.exec(row);
+    if (!match || Number(match[1]) !== process.pid) throw Error('Cannot verify Windows session');
+    if (Number(match[2]) === 0 && Object.values(config.engines).some(spec => !['mcp','wsl'].includes(spec.kind))) throw Error('Desktop engines require a signed-in Windows session; start the broker there, then connect over SSH.');
   }
   protectState(config.stateDir);
   mkdirSync(config.home, {recursive: true});

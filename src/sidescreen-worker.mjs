@@ -51,11 +51,14 @@ export function resolveSideScreenDirectory(explicit,env=process.env) {
   if(explicit && found!==explicit)throw Error('Configured SideScreen helper is missing; correct its installed directory.');
   if(!found)throw Error('SideScreen helper not found. Install to a path visible to the interactive broker; packaged AppData paths can differ.');return found;
 }
-export function createSideScreenEngine({directory,run,env={}}={}) {
+export function createSideScreenEngine({directory,run,env={},transport}={}) {
   let child,lines,pending,errors='';
   function stop(error) {pending?.reject(error);pending=undefined;lines?.close();lines=undefined;child?.kill();child=undefined;}
   async function executeRaw(request) {
     if(run)return run(request);
+    if(transport==='oneshot'){
+      return runJson({command:path.join(resolveSideScreenDirectory(directory),'SideScreen.Cua.exe'),env},request);
+    }
     if(!child) {
       child=spawn(path.join(resolveSideScreenDirectory(directory),'SideScreen.Cua.exe'),['--server'],{windowsHide:true,env:{...process.env,...env},stdio:['pipe','pipe','pipe']});
       const current=child;
@@ -84,9 +87,12 @@ export function createSideScreenEngine({directory,run,env={}}={}) {
     return (observation.state?.elements||[]).filter(e=>(choice.label===undefined||e.label===choice.label)&&(choice.role===undefined||e.role===choice.role));
   }
   const handler=async request=>{
-    if(request.method==='list')return {tools:sideScreenTools};
+    const tools=transport==='oneshot' ? sideScreenTools.filter(t=>['sidescreen_status','sidescreen_windows','sidescreen_observe','sidescreen_act'].includes(t.name)) : sideScreenTools;
+    if(request.method==='list')return {tools};
+    if(!tools.some(t=>t.name===request.tool))throw Error('Unknown SideScreen tool');
     if(request.method!=='call')throw Error('Unknown SideScreen method');
     const args=request.arguments||{},translated=translateSideScreen(request.tool,args);
+    if(transport==='oneshot' && request.tool==='sidescreen_observe' && args.include_screenshot===undefined)translated.IncludeScreenshot=true;
     let result;
     if(request.tool==='sidescreen_find' || request.tool==='sidescreen_wait') {
       const deadline=Date.now()+(request.tool==='sidescreen_wait'?(args.timeout_ms??5000):0);
@@ -117,7 +123,7 @@ export function createSideScreenEngine({directory,run,env={}}={}) {
     }
     const content=[{type:'text',text:JSON.stringify(result)}],observation=result.observation||result;
     if(observation.ok && observation.screenshotPath)content.push({type:'image',mimeType:'image/png',data:readFileSync(observation.screenshotPath).toString('base64')});
-    return {isError:result.ok===false,content};
+    return {isError:result.ok===false,content,...(transport==='oneshot'?{structuredContent:result}:{})};
   };
   handler.guard=async action=>{
     const before=await execute({Action:'FocusBegin'});

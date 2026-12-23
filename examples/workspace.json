@@ -1,0 +1,12 @@
+{
+  "port": 18921,
+  "engines": {
+    "workspace": {
+      "kind": "wsl",
+      "distro": "Ubuntu",
+      "user": "owner",
+      "root": "/home/owner/project",
+      "writable": false
+    }
+  }
+}

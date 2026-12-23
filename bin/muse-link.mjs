@@ -6,6 +6,8 @@ import {loadConfig} from '../src/config.mjs';
 import {rpc} from '../src/rpc.mjs';
 
 const help = `Muse Link: SSH-to-MCP bridge for a signed-in desktop
+  muse-link muse-cli [args...]            Run installed Muse CLI locally (UTF-8)
+  muse-link mcp-muse [--allow-send]       Local Muse account MCP, read-only by default
   muse-link init                          Create a portable default config
   muse-link serve                         Start the interactive broker
   muse-link status                        Read broker status
@@ -20,6 +22,15 @@ Windows durability: scripts/Install-Startup.ps1; see README.`;
 async function main() {
   const [command, action, json = '{}'] = process.argv.slice(2);
   if (!command || ['--help', '-h', 'help'].includes(command)) { console.log(help); return; }
+  if (command === 'muse-cli') {
+    const {museCli} = await import('../src/muse.mjs');
+    process.exitCode = await museCli(process.argv.slice(3)); return;
+  }
+  if (command === 'mcp-muse') {
+    if(process.argv.length>4 || (action && action!=='--allow-send')) throw Error('Use mcp-muse [--allow-send]');
+    const {startMuseMcp} = await import('../src/muse.mjs');
+    await startMuseMcp(action==='--allow-send'); return;
+  }
   const config = loadConfig();
   if (command === 'init') {
     mkdirSync(path.dirname(config.configPath), {recursive: true});

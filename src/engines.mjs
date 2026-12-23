@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {wslDispatch} from './wsl.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -12,6 +13,7 @@ import {createAssistEngine} from './assist.mjs';
 export function engineForTool(config,request) {
   const spec=config.engines[request.engine];
   if(spec?.kind!=='agent')return spec?.aliasOf||request.engine;
+  if(spec.workspace && request.tool?.startsWith('wsl_'))return spec.workspace;
   if(/^(winapp_|ufo_|omniparser_|sidecursor_|sideuser_|mousemux_|agent_tools_)/.test(request.tool||''))return spec.assist||'assist';
   return request.tool?.startsWith('sidescreen_')?(spec.desktop||'sidescreen'):(spec.browser||'regular_chrome');
 }
@@ -34,13 +36,13 @@ export function createEngines(config) {
       if (spec.profile) args.push('--profile-dir-name', spec.profile);
       if(config.engines.sidescreen?.kind==='sidescreen') {
         const side=config.engines.sidescreen;
-        if(!sideScreens.has('sidescreen'))sideScreens.set('sidescreen',createSideScreenEngine({directory:side.directory,env:side.env}));
+        if(!sideScreens.has('sidescreen'))sideScreens.set('sidescreen',createSideScreenEngine({directory:side.directory,env:side.env,transport:side.transport}));
         const status=JSON.parse((await sideScreens.get('sidescreen')({method:'call',tool:'sidescreen_status',arguments:{}})).content[0].text);
         if(!status.available)throw Error('SideScreen display unavailable; browser connection was not launched.');
         env.MUSE_CHROME_BOUNDS=JSON.stringify(status.agentScreen);
       }
     }
-    const c = new Client({name: 'Muse Link', version: '1.4.0'});
+    const c = new Client({name: 'Muse Link', version: '1.5.0'});
     const transport = new StdioClientTransport({command, args, cwd: spec.cwd || config.home, env, stderr: 'inherit'});
     try { await c.connect(transport); } catch (error) { await transport.close(); throw error; }
     clients.set(name, c);
@@ -59,20 +61,21 @@ export function createEngines(config) {
       if (request.arguments !== undefined && (!request.arguments || typeof request.arguments !== 'object' || Array.isArray(request.arguments))) throw Error('arguments must be an object');
       const name=spec.aliasOf||request.engine;
       if(spec.aliasOf)spec=config.engines[name];
+      if(spec.kind==='wsl')return wslDispatch(spec,request);
       if(spec.kind==='agent') {
         const browser=spec.browser||'regular_chrome',desktop=spec.desktop||'sidescreen';
-        if(request.method==='list')return {tools:[...(await engines.dispatch({engine:browser,method:'list'})).tools,...(await engines.dispatch({engine:desktop,method:'list'})).tools,...(spec.assist?(await engines.dispatch({engine:spec.assist,method:'list'})).tools:[])]};
+        if(request.method==='list')return {tools:[...(await engines.dispatch({engine:browser,method:'list'})).tools,...(await engines.dispatch({engine:desktop,method:'list'})).tools,...(spec.workspace?(await engines.dispatch({engine:spec.workspace,method:'list'})).tools:[]),...(spec.assist?(await engines.dispatch({engine:spec.assist,method:'list'})).tools:[])]};
         return engines.dispatch({...request,engine:engineForTool(config,request)});
       }
       if(spec.kind==='assist') {
         const sideName=spec.desktop||'sidescreen',sideSpec=config.engines[sideName];
         if(sideSpec?.kind!=='sidescreen')throw Error('Agent assistance requires SideScreen');
-        if(!sideScreens.has(sideName))sideScreens.set(sideName,createSideScreenEngine({directory:sideSpec.directory,env:sideSpec.env}));
+        if(!sideScreens.has(sideName))sideScreens.set(sideName,createSideScreenEngine({directory:sideSpec.directory,env:sideSpec.env,transport:sideSpec.transport}));
         if(!assists.has(name))assists.set(name,createAssistEngine(spec,sideScreens.get(sideName)));
         return assists.get(name)(request);
       }
       if (spec.kind === 'sidescreen') {
-        if (!sideScreens.has(name)) sideScreens.set(name, createSideScreenEngine({directory: spec.directory,env:spec.env}));
+        if (!sideScreens.has(name)) sideScreens.set(name, createSideScreenEngine({directory: spec.directory,env:spec.env,transport:spec.transport}));
         await sideScreens.get(name).users?.assertAccess(request);
         const result=await sideScreens.get(name)(request);
         if(request.method==='call'){const data=JSON.parse(result.content[0].text);health.set(name,{ok:data.ok!==false,ready:data.ready??(data.ok!==false),error:data.error||data.healthError||null,checkedAt:new Date().toISOString()});}
@@ -89,7 +92,7 @@ export function createEngines(config) {
         try {
           let guard=fn=>fn();
           if(config.engines.sidescreen?.kind==='sidescreen') {
-            if(!sideScreens.has('sidescreen'))sideScreens.set('sidescreen',createSideScreenEngine({directory:config.engines.sidescreen.directory,env:config.engines.sidescreen.env}));
+            if(!sideScreens.has('sidescreen'))sideScreens.set('sidescreen',createSideScreenEngine({directory:config.engines.sidescreen.directory,env:config.engines.sidescreen.env,transport:config.engines.sidescreen.transport}));
             guard=fn=>sideScreens.get('sidescreen').guard(fn);
           }
           let c;
